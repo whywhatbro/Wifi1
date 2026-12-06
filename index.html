@@ -20,6 +20,8 @@
       --text: #1f2937;
       --muted: #6b7280;
       --border: #e5e7eb;
+      --err-bg: #fef2f2;
+      --err-text: #b91c1c;
     }
 
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -50,9 +52,6 @@
       margin: 0;
       font-size: 17px;
       font-weight: 700;
-      display: flex;
-      align-items: center;
-      gap: 8px;
     }
 
     .btn-locate {
@@ -74,9 +73,35 @@
       padding: 8px 14px;
       font-size: 12.5px;
       border-bottom: 1px solid #dbeafe;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .status-bar.error {
+      background: var(--err-bg);
+      color: var(--err-text);
+      border-bottom-color: #fecaca;
+    }
+
+    .status-text {
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      flex: 1;
+    }
+
+    .btn-retry {
+      background: var(--err-text);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
     }
 
     .content {
@@ -87,8 +112,8 @@
     }
 
     #map {
-      height: 44%;
-      min-height: 220px;
+      height: 40%;
+      min-height: 195px;
       width: 100%;
       z-index: 1;
     }
@@ -101,20 +126,23 @@
     }
 
     .section-title {
-      font-size: 12.5px;
+      font-size: 12px;
       font-weight: 700;
       color: var(--muted);
       text-transform: uppercase;
       letter-spacing: 0.4px;
       margin: 4px 0 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
     }
 
     .card {
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 12px;
-      margin-bottom: 10px;
+      padding: 11px 12px;
+      margin-bottom: 9px;
       box-shadow: 0 1px 2px rgba(0,0,0,0.04);
     }
 
@@ -125,23 +153,29 @@
       gap: 8px;
     }
 
-    .card-title { font-weight: 700; font-size: 15px; }
+    .card-title { font-weight: 700; font-size: 14.5px; line-height: 1.3; }
+
     .badge {
       background: #e0f2fe;
       color: #0369a1;
-      font-size: 11.5px;
-      font-weight: 600;
+      font-size: 11px;
+      font-weight: 700;
       padding: 3px 8px;
       border-radius: 999px;
       white-space: nowrap;
     }
 
-    .meta { font-size: 13px; color: var(--muted); margin-top: 5px; }
+    .badge.saved {
+      background: #fef3c7;
+      color: #92400e;
+    }
+
+    .meta { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
 
     .actions {
       display: flex;
       gap: 8px;
-      margin-top: 10px;
+      margin-top: 9px;
       flex-wrap: wrap;
     }
 
@@ -151,7 +185,7 @@
       color: var(--text);
       padding: 6px 10px;
       border-radius: 8px;
-      font-size: 12.5px;
+      font-size: 12px;
       font-weight: 600;
       cursor: pointer;
     }
@@ -236,13 +270,20 @@
     <button class="btn-locate" onclick="locateAndSearch()">📍 Định vị</button>
   </header>
 
-  <div id="status" class="status-bar">Bấm "Định vị" để tìm điểm Wi-Fi trong 500m.</div>
+  <div id="statusBar" class="status-bar">
+    <span id="status" class="status-text">Bấm "Định vị" để tìm điểm Wi-Fi trong 500m.</span>
+    <button id="btnRetry" class="btn-retry" style="display:none;" onclick="retrySearch()">Thử lại</button>
+  </div>
 
   <div class="content">
     <div id="map"></div>
 
+    <!-- Danh sách hiển thị ngay dưới bản đồ -->
     <div id="tab-nearby" class="panel">
-      <div class="section-title">Điểm Wi-Fi trong bán kính 500m</div>
+      <div class="section-title">
+        <span>Danh sách trong bán kính 500m</span>
+        <span id="countBadge">0 điểm</span>
+      </div>
       <div id="nearby-list">
         <div class="card meta">Chưa có dữ liệu. Hãy bấm nút <b>Định vị</b> ở góc trên.</div>
       </div>
@@ -270,7 +311,7 @@
   </div>
 
   <nav class="tab-bar">
-    <button id="btn-tab-nearby" class="tab-btn active" onclick="switchTab('nearby')">🗺️ 500m</button>
+    <button id="btn-tab-nearby" class="tab-btn active" onclick="switchTab('nearby')">🗺️ Danh sách</button>
     <button id="btn-tab-saved" class="tab-btn" onclick="switchTab('saved')">⭐ Đã lưu</button>
     <button id="btn-tab-add" class="tab-btn" onclick="switchTab('add')">➕ Thêm Wi-Fi</button>
   </nav>
@@ -287,6 +328,12 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     const RADIUS_METERS = 500;
+    const OVERPASS_ENDPOINTS = [
+      'https://overpass-api.de/api/interpreter',
+      'https://overpass.kumi.systems/api/interpreter',
+      'https://maps.mail.ru/osm/tools/overpass/api/interpreter'
+    ];
+
     let currentCoords = null;
     const map = L.map('map').setView([10.7769, 106.7009], 16);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -308,8 +355,11 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
     }
 
-    function setStatus(msg) {
+    function setStatus(msg, isError = false, showRetry = false) {
+      const bar = document.getElementById('statusBar');
       document.getElementById('status').textContent = msg;
+      bar.classList.toggle('error', isError);
+      document.getElementById('btnRetry').style.display = showRetry ? 'inline-block' : 'none';
     }
 
     function switchTab(tab) {
@@ -331,116 +381,149 @@
     }
 
     function locateAndSearch() {
+      switchTab('nearby');
       if (!navigator.geolocation) {
-        setStatus('Trình duyệt không hỗ trợ định vị.');
+        setStatus('Trình duyệt không hỗ trợ định vị.', true, false);
         return;
       }
-      setStatus('Đang lấy tọa độ GPS...');
+      setStatus('Đang lấy tọa độ GPS...', false, false);
       navigator.geolocation.getCurrentPosition(
         async (pos) => {
-          const lat = pos.coords.latitude;
-          const lng = pos.coords.longitude;
-          currentCoords = { lat, lng };
-
-          markersLayer.clearLayers();
-          map.setView([lat, lng], 16);
-
-          L.circle([lat, lng], {
-            radius: RADIUS_METERS,
-            color: '#1a73e8',
-            fillColor: '#1a73e8',
-            fillOpacity: 0.12,
-            weight: 1.5
-          }).addTo(markersLayer);
-
-          L.circleMarker([lat, lng], {
-            radius: 8, fillColor: '#1a73e8', color: '#fff', weight: 2, fillOpacity: 1
-          }).addTo(markersLayer).bindPopup('Vị trí của bạn').openPopup();
-
-          const saved = getSavedWifi().filter(item => item.lat && item.lng);
-          saved.forEach(item => {
-            const d = distanceMeters(lat, lng, item.lat, item.lng);
-            if (d <= RADIUS_METERS) {
-              L.marker([item.lat, item.lng])
-                .addTo(markersLayer)
-                .bindPopup(`<b>⭐ ${escapeHtml(item.place)}</b><br>SSID: ${escapeHtml(item.ssid)}<br>Cách ~${d}m`);
-            }
-          });
-
-          setStatus(`Đã định vị (${lat.toFixed(4)}, ${lng.toFixed(4)}). Đang tìm trong ${RADIUS_METERS}m...`);
-          await queryOverpass(lat, lng);
+          currentCoords = {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude
+          };
+          await renderAreaData(currentCoords.lat, currentCoords.lng);
         },
         () => {
-          setStatus('Không lấy được vị trí. Hãy bật GPS và cấp quyền vị trí cho trình duyệt.');
+          setStatus('Không lấy được vị trí. Hãy bật GPS và cấp quyền vị trí.', true, true);
         },
-        { enableHighAccuracy: true, timeout: 10000 }
+        { enableHighAccuracy: true, timeout: 12000 }
       );
     }
 
-    async function queryOverpass(lat, lng) {
-      const listEl = document.getElementById('nearby-list');
-      const query = `
-        [out:json][timeout:15];
-        (
-          node["internet_access"="wlan"](around:${RADIUS_METERS},${lat},${lng});
-          way["internet_access"="wlan"](around:${RADIUS_METERS},${lat},${lng});
-        );
-        out center;
-      `;
-
-      try {
-        const res = await fetch('https://overpass-api.de/api/interpreter', {
-          method: 'POST',
-          body: query
-        });
-        const data = await res.json();
-        const elements = data.elements || [];
-
-        if (!elements.length) {
-          listEl.innerHTML = `<div class="card meta">Không tìm thấy điểm Wi-Fi gắn thẻ trên bản đồ trong bán kính ${RADIUS_METERS}m (đặc biệt ở khu vực núi thường không có dữ liệu này).</div>`;
-          setStatus(`Không có dữ liệu Wi-Fi trong ${RADIUS_METERS}m.`);
-          return;
-        }
-
-        const items = elements.map(el => {
-          const pLat = el.lat ?? el.center?.lat;
-          const pLng = el.lon ?? el.center?.lon;
-          if (!pLat || !pLng) return null;
-          return {
-            name: el.tags?.name || 'Điểm Wi-Fi lân cận',
-            ssid: el.tags?.['internet_access:ssid'] || 'Chưa rõ SSID',
-            fee: el.tags?.['internet_access:fee'] === 'no' ? 'Miễn phí' : 'Có thể dành cho khách',
-            dist: distanceMeters(lat, lng, pLat, pLng),
-            lat: pLat,
-            lng: pLng
-          };
-        }).filter(Boolean).sort((a, b) => a.dist - b.dist);
-
-        items.forEach(item => {
-          L.marker([item.lat, item.lng])
-            .addTo(markersLayer)
-            .bindPopup(`<b>${escapeHtml(item.name)}</b><br>SSID: ${escapeHtml(item.ssid)}<br>Cách ~${item.dist}m`);
-        });
-
-        listEl.innerHTML = items.map(item => `
-          <div class="card">
-            <div class="card-header">
-              <div class="card-title">${escapeHtml(item.name)}</div>
-              <span class="badge">~${item.dist}m</span>
-            </div>
-            <div class="meta">📶 SSID: <b>${escapeHtml(item.ssid)}</b> • ${escapeHtml(item.fee)}</div>
-            <div class="actions">
-              <button class="btn-sm" onclick="focusMap(${item.lat}, ${item.lng})">📍 Xem trên bản đồ</button>
-              <button class="btn-sm" onclick="quickSaveFromNearby('${escapeJs(item.name)}', '${escapeJs(item.ssid)}', ${item.lat}, ${item.lng})">⭐ Lưu lại</button>
-            </div>
-          </div>
-        `).join('');
-
-        setStatus(`Tìm thấy ${items.length} điểm Wi-Fi trong ${RADIUS_METERS}m.`);
-      } catch (e) {
-        listEl.innerHTML = '<div class="card meta">Lỗi tải dữ liệu bản đồ. Vui lòng thử lại sau.</div>';
-        setStatus('Lỗi kết nối tới máy chủ dữ liệu.');
+    function retrySearch() {
+      if (currentCoords) {
+        renderAreaData(currentCoords.lat, currentCoords.lng);
+      } else {
+        locateAndSearch();
       }
+    }
+
+    async function fetchOverpassWithFallback(lat, lng) {
+      const query = `[out:json][timeout:10];(node["internet_access"](around:${RADIUS_METERS},${lat},${lng});way["internet_access"](around:${RADIUS_METERS},${lat},${lng}););out center;`;
+
+      for (const endpoint of OVERPASS_ENDPOINTS) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 7000);
+        try {
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            body: 'data=' + encodeURIComponent(query),
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+            signal: controller.signal
+          });
+          clearTimeout(timer);
+          if (!res.ok) continue;
+          const data = await res.json();
+          if (data && Array.isArray(data.elements)) {
+            return { ok: true, elements: data.elements };
+          }
+        } catch (_) {
+          clearTimeout(timer);
+        }
+      }
+      return { ok: false, elements: [] };
+    }
+
+    async function renderAreaData(lat, lng) {
+      const listEl = document.getElementById('nearby-list');
+      markersLayer.clearLayers();
+      map.setView([lat, lng], 16);
+
+      L.circle([lat, lng], {
+        radius: RADIUS_METERS,
+        color: '#1a73e8',
+        fillColor: '#1a73e8',
+        fillOpacity: 0.12,
+        weight: 1.5
+      }).addTo(markersLayer);
+
+      L.circleMarker([lat, lng], {
+        radius: 8, fillColor: '#1a73e8', color: '#fff', weight: 2, fillOpacity: 1
+      }).addTo(markersLayer).bindPopup('Vị trí của bạn').openPopup();
+
+      // Lấy các điểm đã lưu trong bán kính 500m
+      const savedInRadius = getSavedWifi()
+        .filter(item => Number.isFinite(item.lat) && Number.isFinite(item.lng))
+        .map(item => ({
+          isSaved: true,
+          name: item.place,
+          ssid: item.ssid,
+          password: item.password || '',
+          info: item.password ? 'Đã lưu (Có mật khẩu)' : 'Đã lưu',
+          dist: distanceMeters(lat, lng, item.lat, item.lng),
+          lat: item.lat,
+          lng: item.lng
+        }))
+        .filter(item => item.dist <= RADIUS_METERS);
+
+      setStatus(`Đã định vị. Đang tải dữ liệu trong ${RADIUS_METERS}m...`, false, false);
+      const osmResult = await fetchOverpassWithFallback(lat, lng);
+
+      const osmItems = osmResult.elements.map(el => {
+        const pLat = el.lat ?? el.center?.lat;
+        const pLng = el.lon ?? el.center?.lon;
+        if (!pLat || !pLng) return null;
+        return {
+          isSaved: false,
+          name: el.tags?.name || 'Điểm có gắn thẻ mạng',
+          ssid: el.tags?.['internet_access:ssid'] || el.tags?.internet_access || 'Wi-Fi / Mạng',
+          password: '',
+          info: el.tags?.['internet_access:fee'] === 'no' ? 'Miễn phí' : 'Bản đồ OSM',
+          dist: distanceMeters(lat, lng, pLat, pLng),
+          lat: pLat,
+          lng: pLng
+        };
+      }).filter(Boolean);
+
+      const combined = [...savedInRadius, ...osmItems].sort((a, b) => a.dist - b.dist);
+      document.getElementById('countBadge').textContent = `${combined.length} điểm`;
+
+      combined.forEach(item => {
+        L.marker([item.lat, item.lng])
+          .addTo(markersLayer)
+          .bindPopup(`<b>${escapeHtml(item.name)}</b><br>Tên mạng: ${escapeHtml(item.ssid)}<br>Cách ~${item.dist}m`);
+      });
+
+      if (!osmResult.ok) {
+        setStatus('Máy chủ bản đồ phản hồi chậm. Đang hiển thị điểm lưu trên máy.', true, true);
+      } else {
+        setStatus(`Hoàn tất (${lat.toFixed(4)}, ${lng.toFixed(4)}) • ${combined.length} điểm trong ${RADIUS_METERS}m.`, false, false);
+      }
+
+      if (!combined.length) {
+        listEl.innerHTML = `<div class="card meta">Không có điểm nào trong bán kính ${RADIUS_METERS}m. Bạn có thể sang tab <b>➕ Thêm Wi-Fi</b> để tự thêm tên mạng và vị trí.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = combined.map(item => `
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">${item.isSaved ? '⭐ ' : '📶 '}${escapeHtml(item.name)}</div>
+            <span class="badge ${item.isSaved ? 'saved' : ''}">~${item.dist}m</span>
+          </div>
+          <div class="meta">Tên mạng (SSID): <b>${escapeHtml(item.ssid)}</b> • ${escapeHtml(item.info)}</div>
+          ${item.isSaved && item.password ? `<div class="meta">Mật khẩu: <b>${escapeHtml(item.password)}</b></div>` : ''}
+          <div class="actions">
+            <button class="btn-sm" onclick="focusMap(${item.lat}, ${item.lng})">📍 Xem trên bản đồ</button>
+            ${item.isSaved
+              ? `<button class="btn-sm" onclick="showWifiQr('${escapeJs(item.name)}', '${escapeJs(item.ssid)}', '${escapeJs(item.password)}')">📱 Mã QR</button>`
+              : `<button class="btn-sm" onclick="quickSaveFromNearby('${escapeJs(item.name)}', '${escapeJs(item.ssid)}', ${item.lat}, ${item.lng})">⭐ Lưu lại</button>`
+            }
+          </div>
+        </div>
+      `).join('');
     }
 
     function focusMap(lat, lng) {
@@ -467,7 +550,7 @@
       const lng = parseFloat(document.getElementById('lngInput').value);
 
       if (!place || !ssid) {
-        alert('Vui lòng nhập tên địa điểm và tên mạng Wi-Fi (SSID).');
+        alert('Vui lòng nhập tên địa điểm/nhà và tên mạng Wi-Fi (SSID).');
         return;
       }
 
@@ -506,7 +589,7 @@
       const container = document.getElementById('saved-list');
       const list = getSavedWifi();
       if (!list.length) {
-        container.innerHTML = '<div class="card meta">Bạn chưa lưu điểm Wi-Fi nào. Vào tab <b>Thêm Wi-Fi</b> để lưu.</div>';
+        container.innerHTML = '<div class="card meta">Bạn chưa lưu điểm Wi-Fi nào. Vào tab <b>➕ Thêm Wi-Fi</b> để lưu.</div>';
         return;
       }
 
@@ -514,7 +597,7 @@
         <div class="card">
           <div class="card-header">
             <div class="card-title">${escapeHtml(item.place)}</div>
-            <span class="badge">${item.password ? 'Có mật khẩu' : 'Mở / Chưa nhập'}</span>
+            <span class="badge saved">${item.password ? 'Có mật khẩu' : 'Đã lưu'}</span>
           </div>
           <div class="meta">📶 SSID: <b>${escapeHtml(item.ssid)}</b></div>
           <div class="meta">🔑 Mật khẩu: <b>${item.password ? escapeHtml(item.password) : '(Không có)'}</b></div>
