@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#1a73e8" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <title>Wi-Fi Radar</title>
+  <title>Wi-Fi Radar (500m)</title>
 
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
@@ -232,17 +232,17 @@
 <body>
 
   <header>
-    <h1>📡 Wi-Fi Radar</h1>
+    <h1>📡 Wi-Fi Radar (500m)</h1>
     <button class="btn-locate" onclick="locateAndSearch()">📍 Định vị</button>
   </header>
 
-  <div id="status" class="status-bar">Bấm "Định vị" để tìm điểm Wi-Fi gần bạn.</div>
+  <div id="status" class="status-bar">Bấm "Định vị" để tìm điểm Wi-Fi trong 500m.</div>
 
   <div class="content">
     <div id="map"></div>
 
     <div id="tab-nearby" class="panel">
-      <div class="section-title">Điểm Wi-Fi công cộng / quán xá quanh đây</div>
+      <div class="section-title">Điểm Wi-Fi trong bán kính 500m</div>
       <div id="nearby-list">
         <div class="card meta">Chưa có dữ liệu. Hãy bấm nút <b>Định vị</b> ở góc trên.</div>
       </div>
@@ -256,7 +256,7 @@
     <div id="tab-add" class="panel" style="display:none;">
       <div class="section-title">Lưu điểm Wi-Fi mới</div>
       <div class="card">
-        <input id="placeName" type="text" placeholder="Tên quán / địa điểm (vd: Highlands Coffee)" />
+        <input id="placeName" type="text" placeholder="Tên địa điểm / nhà" />
         <input id="ssidInput" type="text" placeholder="Tên mạng Wi-Fi (SSID)" />
         <input id="passInput" type="text" placeholder="Mật khẩu (để trống nếu mở)" />
         <button class="btn-sm" style="margin-bottom:10px;width:100%;" onclick="fillCurrentCoords()">
@@ -270,7 +270,7 @@
   </div>
 
   <nav class="tab-bar">
-    <button id="btn-tab-nearby" class="tab-btn active" onclick="switchTab('nearby')">🗺️ Gần đây</button>
+    <button id="btn-tab-nearby" class="tab-btn active" onclick="switchTab('nearby')">🗺️ 500m</button>
     <button id="btn-tab-saved" class="tab-btn" onclick="switchTab('saved')">⭐ Đã lưu</button>
     <button id="btn-tab-add" class="tab-btn" onclick="switchTab('add')">➕ Thêm Wi-Fi</button>
   </nav>
@@ -286,8 +286,9 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
+    const RADIUS_METERS = 500;
     let currentCoords = null;
-    const map = L.map('map').setView([10.7769, 106.7009], 14);
+    const map = L.map('map').setView([10.7769, 106.7009], 16);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '© OpenStreetMap'
     }).addTo(map);
@@ -342,7 +343,15 @@
           currentCoords = { lat, lng };
 
           markersLayer.clearLayers();
-          map.setView([lat, lng], 15);
+          map.setView([lat, lng], 16);
+
+          L.circle([lat, lng], {
+            radius: RADIUS_METERS,
+            color: '#1a73e8',
+            fillColor: '#1a73e8',
+            fillOpacity: 0.12,
+            weight: 1.5
+          }).addTo(markersLayer);
 
           L.circleMarker([lat, lng], {
             radius: 8, fillColor: '#1a73e8', color: '#fff', weight: 2, fillOpacity: 1
@@ -351,14 +360,14 @@
           const saved = getSavedWifi().filter(item => item.lat && item.lng);
           saved.forEach(item => {
             const d = distanceMeters(lat, lng, item.lat, item.lng);
-            if (d <= 3000) {
+            if (d <= RADIUS_METERS) {
               L.marker([item.lat, item.lng])
                 .addTo(markersLayer)
                 .bindPopup(`<b>⭐ ${escapeHtml(item.place)}</b><br>SSID: ${escapeHtml(item.ssid)}<br>Cách ~${d}m`);
             }
           });
 
-          setStatus(`Đã định vị (${lat.toFixed(4)}, ${lng.toFixed(4)}). Đang tìm Wi-Fi lân cận...`);
+          setStatus(`Đã định vị (${lat.toFixed(4)}, ${lng.toFixed(4)}). Đang tìm trong ${RADIUS_METERS}m...`);
           await queryOverpass(lat, lng);
         },
         () => {
@@ -373,8 +382,8 @@
       const query = `
         [out:json][timeout:15];
         (
-          node["internet_access"="wlan"](around:1500,${lat},${lng});
-          way["internet_access"="wlan"](around:1500,${lat},${lng});
+          node["internet_access"="wlan"](around:${RADIUS_METERS},${lat},${lng});
+          way["internet_access"="wlan"](around:${RADIUS_METERS},${lat},${lng});
         );
         out center;
       `;
@@ -388,8 +397,8 @@
         const elements = data.elements || [];
 
         if (!elements.length) {
-          listEl.innerHTML = '<div class="card meta">Không tìm thấy điểm Wi-Fi gắn thẻ quanh bán kính 1.5km. Bạn có thể chuyển sang tab <b>Thêm Wi-Fi</b> để tự lưu.</div>';
-          setStatus('Không tìm thấy điểm Wi-Fi công cộng nào quanh đây.');
+          listEl.innerHTML = `<div class="card meta">Không tìm thấy điểm Wi-Fi gắn thẻ trên bản đồ trong bán kính ${RADIUS_METERS}m (đặc biệt ở khu vực núi thường không có dữ liệu này).</div>`;
+          setStatus(`Không có dữ liệu Wi-Fi trong ${RADIUS_METERS}m.`);
           return;
         }
 
@@ -427,7 +436,7 @@
           </div>
         `).join('');
 
-        setStatus(`Tìm thấy ${items.length} điểm Wi-Fi trong bán kính 1.5km.`);
+        setStatus(`Tìm thấy ${items.length} điểm Wi-Fi trong ${RADIUS_METERS}m.`);
       } catch (e) {
         listEl.innerHTML = '<div class="card meta">Lỗi tải dữ liệu bản đồ. Vui lòng thử lại sau.</div>';
         setStatus('Lỗi kết nối tới máy chủ dữ liệu.');
